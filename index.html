@@ -1,0 +1,73 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>JEE practice CBT</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font:15px Arial,sans-serif;background:#fff;color:#222}
+header{background:#1f5fa8;color:#fff;padding:10px 16px;display:flex;justify-content:space-between;gap:8px}
+main{padding:16px}button{font:inherit;padding:9px 14px;border:1px solid #999;background:#fff;color:#222;border-radius:3px;cursor:pointer}
+.g{background:#2e8b3d;color:#fff}.p{background:#6a3d9a;color:#fff}.on{background:#1f5fa8;color:#fff}
+.exam{display:grid;grid-template-columns:1fr 290px;gap:16px}img{max-width:100%;border:1px solid #ddd}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}.pal button{width:44px}
+.a{background:#2e8b3d;color:#fff}.na{background:#d0452b;color:#fff}.m{background:#6a3d9a;color:#fff;border-radius:50%}.am{background:#6a3d9a;color:#fff;border:4px solid #4cd964;border-radius:50%}.cur{outline:3px solid #f29f05}
+input{font:inherit;padding:8px}table{border-collapse:collapse}td,th{border:1px solid #ccc;padding:6px 10px}
+@media(max-width:760px){.exam{grid-template-columns:1fr}}
+</style></head><body><header><b id="title">JEE practice CBT</b><b id="clock"></b></header><main id="app"></main>
+<script>
+const $=s=>document.querySelector(s),app=$('#app');let P,S,tick;
+const save=()=>{try{localStorage.setItem('cbt:'+P.title,JSON.stringify(S))}catch(e){}};
+async function home(){
+ let list=[];try{list=await(await fetch('papers/index.json')).json()}catch(e){}
+ app.innerHTML='<p>Your name <input id="who"></p>'+['main','advanced'].map(x=>`<h2>JEE ${x=='main'?'Main':'Advanced'}</h2><div class="row">${list.filter(p=>p.exam==x).map(p=>`<button data-f="${p.file}">${p.title} (${p.count} questions)</button>`).join('')}</div>`).join('')+'<p>Or open a paper file: <input type="file" id="f" accept=".json"></p>';
+ app.querySelectorAll('[data-f]').forEach(b=>b.onclick=async()=>start(await(await fetch('papers/'+b.dataset.f)).json()));
+ $('#f').onchange=async e=>start(JSON.parse(await e.target.files[0].text()));
+}
+function start(paper){
+ const who=$('#who').value.trim();P=paper;S=null;
+ try{S=JSON.parse(localStorage.getItem('cbt:'+P.title))}catch(e){}
+ if(!S||S.done){
+  const rules=P.exam=='main'?'Single answer and numerical: +4 correct, -1 wrong.':'Single answer: +3, -1. Multiple answer: +4 all correct, +1 per correct option if no wrong one is ticked, otherwise -2. Numerical: +4, no negative.';
+  if(!confirm(`${P.title}: ${P.minutes} minutes.\n${rules}\nStart now?`))return;
+  S={who,i:0,ans:{},mark:{},seen:{},end:Date.now()+P.minutes*60000};
+ }
+ $('#title').textContent=P.title+(S.who?' · '+S.who:'');
+ clearInterval(tick);tick=setInterval(clock,1000);clock();show(S.i);
+}
+function clock(){
+ const t=Math.max(0,Math.round((S.end-Date.now())/1000));
+ $('#clock').textContent='Time left '+[t/3600,t/60%60,t%60].map(v=>String(v|0).padStart(2,'0')).join(':');
+ if(!t)finish();
+}
+const state=q=>{const a=S.ans[q.n],m=S.mark[q.n];return m?(a?'am':'m'):a?'a':S.seen[q.n]?'na':''};
+function show(i){
+ S.i=i;const q=P.questions[i];S.seen[q.n]=1;let pick=S.ans[q.n]||'';save();
+ const subs=[...new Set(P.questions.map(x=>x.subject))];
+ app.innerHTML=`<div class="row">${subs.map(s=>`<button data-s="${s}" class="${s==q.subject?'on':''}">${s}</button>`).join('')}</div><div class="exam"><section>
+ <b>Question ${q.n}: ${{single:'one correct option',multi:'one or more correct options',num:'numerical value'}[q.type]}</b><p><img src="${q.img}" alt="Question ${q.n}"></p>
+ <div class="row" id="in">${q.type=='num'?`<input id="num" inputmode="decimal" placeholder="Your answer" value="${pick}">`:[...'ABCD'].map(o=>`<button data-o="${o}">${o}</button>`).join('')}</div>
+ <div class="row"><button class="g" id="sv">Save &amp; next</button><button id="cl">Clear</button><button class="p" id="mk">Mark for review &amp; next</button><button id="bk">Back</button></div></section>
+ <aside><div class="row pal">${P.questions.map((x,j)=>x.subject==q.subject?`<button data-j="${j}" class="${state(x)} ${j==i?'cur':''}">${x.n}</button>`:'').join('')}</div>
+ <p>Green: answered. Red: not answered. Purple: marked. Purple with green ring: answered and marked (counted).</p><button class="g" id="end">Submit test</button></aside></div>`;
+ const paint=()=>app.querySelectorAll('[data-o]').forEach(b=>b.className=pick.split(',').includes(b.dataset.o)?'on':'');paint();
+ app.querySelectorAll('[data-o]').forEach(b=>b.onclick=()=>{const o=b.dataset.o;let set=pick?pick.split(','):[];pick=q.type=='single'?o:(set.includes(o)?set.filter(x=>x!=o):[...set,o]).sort().join(',');paint()});
+ const go=mark=>{const v=q.type=='num'?$('#num').value.trim():pick;if(v)S.ans[q.n]=v;else delete S.ans[q.n];S.mark[q.n]=mark;show((i+1)%P.questions.length)};
+ $('#sv').onclick=()=>go(0);$('#mk').onclick=()=>go(1);
+ $('#cl').onclick=()=>{delete S.ans[q.n];delete S.mark[q.n];show(i)};
+ $('#bk').onclick=()=>show(Math.max(0,i-1));
+ app.querySelectorAll('[data-j]').forEach(b=>b.onclick=()=>show(+b.dataset.j));
+ app.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>show(P.questions.findIndex(x=>x.subject==b.dataset.s)));
+ $('#end').onclick=()=>{if(confirm(`Answered ${Object.keys(S.ans).length} of ${P.questions.length}. Submit?`))finish()};
+}
+function score(q){
+ const a=S.ans[q.n];if(!a||!q.answer)return 0;
+ if(q.type=='num'){const[lo,hi=lo]=q.answer.split('~').map(Number);return Number(a)>=lo&&Number(a)<=hi?4:(P.exam=='main'?-1:0)}
+ if(q.type=='single')return a==q.answer?(P.exam=='main'?4:3):-1;
+ const c=q.answer.split(','),s=a.split(',');return s.every(x=>c.includes(x))?(s.length==c.length?4:s.length):-2;
+}
+function finish(){
+ clearInterval(tick);S.done=1;save();$('#clock').textContent='';
+ const max=q=>P.exam=='advanced'&&q.type=='single'?3:4,sum={};
+ P.questions.forEach(q=>{const r=sum[q.subject]||=[0,0];r[0]+=score(q);r[1]+=max(q)});
+ app.innerHTML=`<h2>Result</h2><table><tr><th>Subject</th><th>Marks</th><th>Out of</th></tr>${Object.entries(sum).map(([k,v])=>`<tr><td>${k}</td><td>${v[0]}</td><td>${v[1]}</td></tr>`).join('')}</table>
+ <div class="row"><button id="csv">Download result</button><button onclick="location.reload()">All papers</button></div>`+P.questions.map(q=>`<p><b>Q${q.n}</b>: yours ${S.ans[q.n]||'none'}, correct ${q.answer||'not in key'}, marks ${score(q)}<br><img src="${q.img}" alt=""></p>`).join('');
+ $('#csv').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['name,paper,question,subject,yours,correct,marks\n'+P.questions.map(q=>[S.who,P.title,q.n,q.subject,S.ans[q.n]||'',q.answer,score(q)].map(v=>`"${String(v).replace(/"/g,'""')}"`).join()).join('\n')]));a.download=P.title+'-result.csv';a.click()};
+}
+home();
+</script></body></html>
